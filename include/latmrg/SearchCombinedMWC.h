@@ -15,281 +15,361 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef LATMRG_CONFIGSEARCHCOMBINEDMWC_H
-#define LATMRG_CONFIGSEARCHCOMBINEDMWC_H
+#ifndef LATMRG_SEARCHCOMBINEDMWC_H
+#define LATMRG_SEARCHCOMBINEDMWC_H
 
-#include <vector>
-#include <utility>
 #include <cstdint>
+#include <stdexcept>
+#include <memory>
+#include <vector>
+#include <cmath>
 
 #include "latmrg/SearchBase.h"
-#include "latticetester/Util.h"
+#include "latmrg/LCGLattice.h"
+#include "latmrg/MWCComponent.h"
 
 namespace LatMRG {
 
-/**
- * Configuration for a combined MWC search.
- * This is only a DUMMY CLASS.
- */
 template<typename Int, typename Real>
-struct SearchCombinedMWC : public SearchBase<Int, Real, MWCLattice<Int, Real>>
+struct SearchCombinedMWC : public SearchBase<Int, Real, LCGLattice<Int, Real>>
 {
-    SearchCombinedMWC() : SearchBase<Int, Real, MWCLattice<Int, Real>>(MWC) {}
+    SearchCombinedMWC() : SearchBase<Int, Real, LCGLattice<Int, Real>>(COMBO) {this->numComp = 0; this->order = 1; }
+
+    template<typename SearchType> int performSearch(void (SearchType::*searchLoop)(IntLattice<Int, Real>*, int&))
+{
+    this->modulus = Int(2); // Temporary value for base-class setup.
+    workingLattice.reset();
+    return SearchBase<Int, Real, LCGLattice<Int, Real>>::template performSearch<SearchType>(searchLoop);
+}
+
     /**
-     * Configuration for one MWC component.
+     * Input lists of MWC candidates, one list per component.
+     * Each candidate stores its MWC base, its coefficients a_0,...,a_k,
+     * and its associated LCG modulus.
      */
-    struct ComponentMWC
-    {
-        // Int modulus;   // The modulus m of the equivalent LCG (to be computed)
-        long powMod;   // Value of e such that the modulus is b = 2^e
-        long order;    // The order k
-        IntVec lowBoundaries;  // The low and high boundaries for the coefficients a_j
-        IntVec highBoundaries; // Default values are 1 and b-1
-        vector<long> numPowerTwo;  // Values of n_i (max number of powers of 2)
-        vector<long> maxPowerTwo;  // Values of p_i (max power of 2)
-        vector<int64_t> randomBits; // For random searches, the nonzero coefficients `a_j` are generated randomly with `e_j` random bits
-        int64_t numaj; // number of positive coefficients 
-        vector<vector<pair<long,long>>> equalCoeffs;  // List of pairs of coefficients that must be equal
-
-        long getOrder() const
-        {
-            return order;
-        }
-
-        Int getNoMultipliers() const
-        {
-            Int total(1);
-            for (long i = 1; i <= order; i++) {
-                total *= highBoundaries[i] - lowBoundaries[i] + 1;
-            }
-            return total;
-        }
-
-        Int getLowBoundary(int i) const
-        {
-            return lowBoundaries[i];
-        }
-
-        Int getHighBoundary(int i) const
-        {
-            return highBoundaries[i];
-        }
-
-        int64_t getRandomBits(int i) const
-        {
-            return randomBits[i];
-        }
-
-        long getPowMod() const
-        {
-            return powMod;
-        }
-    };
-
-    std::vector<ComponentMWC> genComponents;
-
-    void createComponents()
-    {
-        genComponents.resize(this->numComp);
-    }
-
-    const ComponentMWC & component(int i) const
-    {
-        return genComponents[i];
-    }
-
-    ComponentMWC & component(int i)
-    {
-        return genComponents[i];
-    }
-
-    Int getModulus() const override
-    {
-        Int mod(1);
-        for (const auto& comp : genComponents) {
-            mod *= comp.getModulus();
-        }
-        return mod;
-    }
-
-    
-    MWCLattice<Int, Real>* nextGenerator() override;
-
-    MWCLattice<Int, Real>* nextGeneratorRandom() override;
-        
-    bool checkMaxPeriod(MWCLattice<Int, Real>& lat) override;
-
-    private: 
+    std::vector<CandidateList<Int>> components;
 
     /**
-    * Helper class used to find admissible MWC moduli.
-    *
-    * Searches around 2^e - 1 +/- c and returns a modulus m such that:
-    *
-    *   - m is prime
-    *   - (m-1)/2 is prime
-    *   - 2^((m-1)/2) != 1 (mod m)
-    *
-    * These conditions provide the safe-prime properties required
-    * for MWC maximal-period behaviour.
+    * Parameters of the currently selected combination. The component
+    * moduli may change when another candidate is selected from a list.
     */
-    class Modulus {
-        public:
+    std::vector<Int> currentComponentModuli;
+    std::vector<IntVec> currentComponentCoefficients;
+    std::vector<Int> currentComponentBases;
 
-        /**
-        * Search will begin at `2^e±c` and will increase of decrease depending on
-        * `increase`.
-        */
-        Modulus(long e, Int c, bool increase) {
-            m = (Int(1)<<e) - 1;
-            this->increase = increase;
-            if (increase) m+=c;
-            else m-=c;
-        }
+    // Number of candidates per component considered by random sampling.
+    int64_t numSelectedPerComponent = 1000;
+    int64_t getNumSelectedPerComponent() const {return numSelectedPerComponent;}
+    void setNumSelectedPerComponent(int64_t value) {numSelectedPerComponent = value;}
 
-        /**
-        * This function finds the next value for `m`. This can return 1 if
-        * `increase` is `false` and `m` gets to 1.
-        */
-        Int next() {
-            while (m > 1) {
-                nextM();
-                LatMRG::PrimeType status = LatMRG::IntFactor<Int>::isPrime (m, KTRIALS);
-                if (status == LatMRG::PRIME || status == LatMRG::PROB_PRIME) {
-                  if (1 == m % 4) continue;
-                  Int m1 = (m - 1)/2;
-                  status = LatMRG::IntFactor<Int>::isPrime (m1, KTRIALS);
-                  if (status != LatMRG::PRIME && status != LatMRG::PROB_PRIME) continue;
-                  // For MWC we check 2^{(m-1)/2} \neq 1 mod m.
-                  NTL::ZZ_p::init(NTL::ZZ(m));
-                  NTL::ZZ_p a = NTL::power(NTL::ZZ_p(2), m1);
-                  if (NTL::IsOne(a)) {
-                    continue;
-                  }
-                  return m;
-                }
-              }
-            return Int(-1);
-        }
+    void addComponentCandidates(const CandidateList<Int>& candidates);
+    void clearComponents();
+    void removeComponent(int64_t index);
 
-        private:
+    /**
+     * Returns the associated LCG modulus of the currently selected
+     * candidate for component i—not a fixed modulus for its input list.
+     */
+    Int getComponentModulus(int i) const override {return currentComponentModuli.at(i);}
+    long getComponentOrder(int i) const override {return components.at(i).getOrder();}
+    const IntVec& getCurrentCoefficients() const override {return this->aa;}
 
-        static const long KTRIALS = 200;  //  The user must be allowed to select this constant!
+     /**
+     * Search strategies. Each function generates and tests candidate coefficient
+     * vectors until its search region or a configured limit is reached.
+     * searchLoopDeterministic calculates all combinations of the stored list of candidates.
+     * SearchLoopRandom draws random combinations of the stored lists of candidates.
+     */
+    void searchLoopDeterministic(IntLattice<Int, Real>* proj, int& old);
+    void searchLoopRandom(IntLattice<Int, Real>* proj, int& old);
 
-        /**
-        * Last valid modulus found (or 2^e).
-        */
-        Int m;
+    /**
+    * Computes the associated combined LCG for one selection of MWC
+    * candidates. Sets this->modulus to the product of their associated
+    * LCG moduli and this->aa[1] to the combined multiplier.
+    * Also records the selected component parameters above.
+    *
+    * Returns false if the selected moduli are not pairwise coprime.
+    */
+    bool computeCombination(const IntVec& selectedCandidates);
 
-        /**
-        * As passed to constructor.
-        */
-        bool increase;
+    /**
+    * Updates the modulus-dependent state for the current combined candidate:
+    * modular arithmetic, the projection lattice, and the FOM normalizer.
+    * Unlike in SearchMWC, this function does not compute or validate the 
+    * modulus, because computeCombination has already done that.
+     */
+    void prepareCandidate(IntLattice<Int, Real>* proj);
 
-        /**
-        * Increment/decrement m
-        */
-        void nextM () {
-            if (increase) m += 2;
-            else m -= 2;
-            if (0 == m % 5){
-                if (increase) m += 2;
-                else m -= 2;
-            }
-        }
-    }; 
+    /**
+     * Checks the period requirement for the current selection of
+     * components. The precise combined-period rule is still to be added.
+     */
+    bool checkMaxPeriod(LCGLattice<Int, Real>& lat) override;
 
+    /**
+    * Weights in the combination of component outputs.
+    * Currently every component is fixed at 1 by addComponentCandidates().
+    */
+    std::vector<Int> delta;
+
+    /**
+    * Object for creating a LCG lattice
+    */
+    std::unique_ptr<LCGLattice<Int, Real>> workingLattice;
+
+    // Returns the current combined lattice
+    LCGLattice<Int, Real>& getWorkingLattice() override;
 };
+
 
 //============================================================================
 // Implementation
 
-  /**
-  * nextGenerator() performs an exhaustive enumeration of the admissible MWC 
-  * generators defined by the configuration. The multiplier coefficients are 
-  * obtained by decoding the current generator index into the corresponding 
-  * coefficient values within the prescribed ranges. The resulting coefficients 
-  * are then used to construct the associated MWC lattice.
-  */
-  template<typename Int, typename Real> MWCLattice<Int, Real>* SearchCombinedMWC<Int, Real>::nextGenerator()   {
-    auto* comp = this->conf.genComponents[0];
-    
-    Int range, val;
-    Int tmp = NTL::to_ZZ(this->currentGen);
-    
-    int k = comp->getOrder();
-    NTL::Vec<NTL::ZZ> aa;
-    aa.SetLength(k + 1);
-
-    
-    // decode currentGen into multi-index
-    for (int i = 1; i <= k; i++) {
-      range = comp->getHighBoundary(i) - comp->getLowBoundary(i) + 1;
-      val = tmp % range;
-      tmp /= range;
-      aa[i] = comp->getLowBoundary(i) + val;
+template<typename Int, typename Real>
+bool SearchCombinedMWC<Int, Real>::computeCombination(const IntVec& selectedCandidates)
+{
+    std::vector<Int> selectedModuli;
+    std::vector<Int> selectedBases;
+    std::vector<IntVec> selectedCoefficients;
+    Int index, m, otherModuli, inverse, weight;
+    selectedModuli.reserve(components.size());
+    selectedBases.reserve(components.size());
+    selectedCoefficients.reserve(components.size());
+    // Select one MWC candidate from each component list.
+    for (std::size_t c = 0; c < components.size(); ++c) {
+        const auto& list = components[c].getList();
+        index = selectedCandidates[c];
+        auto it = list.begin();
+        for (Int n(0); n < index && it != list.end(); ++n) ++it;
+        if (it == list.end()) throw std::out_of_range("Candidate index is out of range");
+        const Candidate<Int>& candidate = *it;
+        m = candidate.getModulus();
+        // CRT requires the selected moduli—not merely the lists—to be
+        // pairwise coprime.
+        for (const Int& previous : selectedModuli) {
+            if (NTL::GCD(m, previous) != Int(1)) return false;
+        }
+        selectedModuli.push_back(m);
+        selectedBases.push_back(candidate.getBase());
+        selectedCoefficients.push_back(candidate.getAa());
     }
-
-    Int b = NTL::power(Int(2), comp->getPowMod());
-
-    if (this->currentGen < this->conf.max_gen && this->currentGen < comp->getNoMultipliers())
-    {
-      ++this->currentGen;
-      return new MWCLattice<Int, Real>(b, aa, this->conf.maxdim, this->conf.maxdim, this->conf.maxdim);
+    Int product(1);
+    for (const Int& n : selectedModuli) product *= n;
+    // The associated combined LCG multiplier A satisfies
+    // A = b_c (mod m_c) for every selected component c.
+    Int multiplier(0);
+    for (std::size_t c = 0; c < selectedModuli.size(); ++c) {
+        m = selectedModuli[c];
+        otherModuli = product / m;
+        inverse = NTL::InvMod(otherModuli % m, m);
+        weight = otherModuli * inverse;
+        multiplier = (multiplier + selectedBases[c] * weight) % product;
     }
+    this->modulus = product;
+    this->aa.SetLength(2); // Associated combined LCG has order 1.
+    this->aa[0] = Int(0);
+    this->aa[1] = multiplier;
+    currentComponentModuli = std::move(selectedModuli);
+    currentComponentCoefficients = std::move(selectedCoefficients);
+    currentComponentBases = std::move(selectedBases);
+    return true;
+}
 
-    return nullptr;
-  }
+//============================================================================
 
-  //===========================================================================
 
-  /**
-  * nextGeneratorRandom() generates admissible MWC generators by randomly 
-  * selecting the multiplier coefficients according to the bit-size restrictions
-  * and configuration parameters. It provides the random search analagoue of 
-  * nextGenerator() and can be used by performSearch() when a stochastic search.
-  */
-  template<typename Int, typename Real> MWCLattice<Int, Real>* SearchCombinedMWC<Int, Real>::nextGeneratorRandom() {
-    auto* comp = this->conf.genComponents[0];
-    int k = comp->getOrder();
-    NTL::Vec<NTL::ZZ> aa;
-    aa.SetLength(k + 1);
-    // Initialized
-    aa[0] = -1;
-    for (int64_t j = 1; j < k; j++)
-      aa[j] = 0;
-    Int b = NTL::power(Int(2), comp->getPowMod());
-
-    // Get random MWC generator
-    if (comp->getRandomBits(0) > 0) {
-         aa[0] = conv<Int>(LatticeTester::RandBits(comp->getRandomBits(0)));
-         if ((aa[0] % 2) == 0) aa[0] += 1;  // a_0 must be odd.
-      }
-    aa[k] = conv<Int>(LatticeTester::RandBits(comp->getRandomBits(k)));  // `ek` random bits for a_k.
-    for (int64_t j = 1; j < min(asMWC(comp)->numaj, k); j++)
-        aa[k-j] = conv<Int>(LatticeTester::RandBits(comp->getRandomBits(j)));  // `ej` random bits for a_{k-j}.
-    for (int64_t j = 1; j < -asMWC(comp)->numaj; j++)  // To impose equal coefficients, for testing.
-        aa[k-j] = aa[k];
-    
-    if (this->currentGen < this->conf.max_gen)
-    {
-      ++this->currentGen;
-      return new MWCLattice<Int, Real>(b, aa, this->conf.maxdim, this->conf.maxdim, this->conf.maxdim);
+/**
+* Updates the modulus-dependent state for the current combined candidate:
+* modular arithmetic, the projection lattice, and the FOM normalizer.
+*/
+template<typename Int, typename Real> void SearchCombinedMWC<Int, Real>::prepareCandidate(IntLattice<Int, Real>* proj)
+{
+    // computeCombination() has already set the current combined modulus.
+    setModulusIntP<Int>(this->modulus);
+    if (this->calculateFOM) {
+        proj->setModulus(this->modulus);
+        if (this->dualLattice) this->fom->getNormalizer()->computeBounds(-log(this->modulus), 1);
+        else this->fom->getNormalizer()->computeBounds(log(this->modulus), 1);
     }
+}
 
-    return nullptr;
-  }
+//============================================================================
 
-  //===========================================================================
-  
-  /**
-  * This method checks whether the generated lattice satisfies the
-  * maximal-period requirement for an MWC lattice.
-  */
-  template<typename Int, typename Real> bool SearchCombinedMWC<Int, Real>::checkMaxPeriod(MWCLattice<Int, Real>& lat) {
-    return mIsSafePrime(lat.getModulus(), 100) && maxPeriodHalfMWC(lat.getModulus(), this->conf.genComponents[0]->getPowMod());
- }
+/**
+ * Tests combinations of the candidate lists supplied for the components.
+ *
+ * Enumerates the Cartesian product of the lists, selecting one candidate
+ * from each component. For every selection, computes the combined
+ * coefficient vector, evaluates its figure of merit, and retains it if
+ * it ranks among the best combined generators.
+ *
+ * Assumes the supplied lists contain full-period component candidates;
+ * it does not search for components or recheck their periods.
+ */
+template<typename Int, typename Real>
+void SearchCombinedMWC<Int, Real>::searchLoopDeterministic(IntLattice<Int, Real>* proj, int& old)
+{
+    if (components.empty()) throw std::invalid_argument("No MWC components configured");
+    std::vector<std::size_t> positions(components.size(), 0);
+    IntVec selectedCandidates;
+    int64_t validCombinations = 0;
+    selectedCandidates.SetLength(static_cast<long>(components.size()));
+    unsigned iterationsUntilTimeCheck = 0;
+    while (this->numCandidatesExamined < this->maxNumGen) {
+        if (this->timeExpired(iterationsUntilTimeCheck)) break;
+        for (std::size_t c = 0; c < components.size(); ++c) {
+            selectedCandidates[c] =  NTL::conv<Int>(static_cast<long>(positions[c]));
+        }
+        ++this->numCandidatesExamined;
+        if (computeCombination(selectedCandidates)) {
+            ++validCombinations;
+            prepareCandidate(proj);
+            // The input lists are assumed to contain candidates that
+            // satisfied the requested component-period condition.
+            if (this->maxPeriod) ++this->numMaxPeriodCandidates;
+            this->testCandidate(proj, &currentComponentCoefficients, nullptr, &currentComponentBases);
+            if (!this->calculateFOM && this->bestCandidates.full()) break;
+        }
+        if (this->progress) old = this->printProgress(old);
+        // Advance to the next selection; the last component varies fastest.
+        std::size_t c = components.size();
+        while (c > 0) {
+            --c;
+            if (++positions[c] < components[c].getList().size()) break;
+            positions[c] = 0;
+        }
+        if (c == 0 && positions[0] == 0)  break; // All combinations have been examined.
+    }
+    if (validCombinations == 0) throw std::runtime_error("No valid combined MWC candidate was tested");
+}
+
+//============================================================================
+
+/**
+ * Randomly tests combinations of the supplied component candidate lists.
+ *
+ * On each iteration, draws one candidate from each component list,
+ * computes the combined coefficient vector, evaluates its figure of merit,
+ * and retains it if it ranks among the best combined generators. Draws are 
+ * made with replacement, so a combination may be tested more than once. 
+ *
+ * Assumes the supplied lists already contain full-period components;
+ * it does not generate or rank component candidates.
+ */
+template<typename Int, typename Real>
+void SearchCombinedMWC<Int, Real>::searchLoopRandom(IntLattice<Int, Real>* proj, int& old)
+{
+    IntVec selectedCandidates;
+    int64_t validCombinations = 0;
+    selectedCandidates.SetLength(static_cast<long>(components.size()));
+    unsigned iterationsUntilTimeCheck = 0;
+    while (this->numCandidatesExamined < this->maxNumGen) {
+        if (this->timeExpired(iterationsUntilTimeCheck)) break;
+        // Draw one candidate from each component list.
+        for (std::size_t c = 0; c < components.size(); ++c) {
+            selectedCandidates[c] = randInt(0, components[c].getList().size() - 1);
+        }
+        ++this->numCandidatesExamined;
+        if (computeCombination(selectedCandidates)) {
+            ++validCombinations;
+            prepareCandidate(proj);
+            // The input lists are assumed to contain candidates that
+            // satisfy the desired component-period requirement.
+            if (this->maxPeriod) ++this->numMaxPeriodCandidates;
+            this->testCandidate(proj, &currentComponentCoefficients, nullptr, &currentComponentBases);
+            if (!this->calculateFOM && this->bestCandidates.full()) break;
+        }
+        if (this->progress) old = this->printProgress(old);
+    }
+    if (validCombinations == 0) throw std::runtime_error("No valid combined MWC candidate was tested");
+}
+
+//============================================================================
+
+template<typename Int, typename Real>
+void SearchCombinedMWC<Int, Real>::addComponentCandidates(const CandidateList<Int>& candidates)
+{
+    const auto& list = candidates.getList();
+    if (list.empty()) throw std::invalid_argument("Cannot add an empty candidate list");
+
+    const Int& componentBase = list.front().getBase();
+    const long componentOrder = list.front().getOrder();
+
+    for (const Candidate<Int>& candidate : list) {
+        if (candidate.getBase() != componentBase || candidate.getOrder() != componentOrder)
+            throw std::invalid_argument("Candidates in one MWC component must have the same base and order");
+    }
+    components.push_back(candidates);
+    delta.push_back(Int(1));
+    this->numComp = static_cast<long>(components.size());
+    // The combined modulus depends on the candidates selected later.
+    this->modulus = Int(0);
+    currentComponentModuli.clear();
+    currentComponentCoefficients.clear();
+    workingLattice.reset();
+}
+
+//============================================================================
+
+template<typename Int, typename Real>
+void SearchCombinedMWC<Int, Real>::clearComponents()
+{
+    components.clear();
+    delta.clear();
+    this->numComp = 0;
+    this->modulus = Int(0);
+    currentComponentModuli.clear();
+    currentComponentCoefficients.clear();
+    workingLattice.reset();
+}
+
+//============================================================================
+
+template<typename Int, typename Real>
+void SearchCombinedMWC<Int, Real>::removeComponent(int64_t index)
+{
+    components.erase(components.begin() + index);
+    delta.erase(delta.begin() + index);
+    this->numComp = static_cast<long>(components.size());
+    this->modulus = Int(0);
+    currentComponentModuli.clear();
+    currentComponentCoefficients.clear();
+    workingLattice.reset();
+}
+
+//===========================================================================
+
+/**
+ * Returns the working lattice for the current candidate.
+ *
+ * Constructs the lattice on first use and updates it with the current
+ * coefficients on subsequent calls. This function is called only when
+ * computing a figure of merit, so period-only searches do not construct
+ * a lattice.
+ */
+template<typename Int, typename Real>
+LCGLattice<Int, Real>& SearchCombinedMWC<Int, Real>::getWorkingLattice()
+{
+    if (!workingLattice) {workingLattice = std::make_unique<LCGLattice<Int, Real>>(this->maxdim, this->norm);}
+    workingLattice->setModulus(this->modulus);
+    workingLattice->seta(this->aa[1]);
+    return *workingLattice;
+}
+
+//===========================================================================
+
+/**
+* Checking is not supported for combined MWCs
+* Probably this function will not be used since it requires to pass a lattice object which has not been creater.
+* Delete it if it is not necessary.
+*/
+template<typename Int, typename Real>
+bool SearchCombinedMWC<Int, Real>::checkMaxPeriod(LCGLattice<Int, Real>&)
+{
+    throw std::logic_error("Combined MWC period checking is not implemented; ""component candidates must be period-checked before adding them");
+}
 
 } // namespace LatMRG
 
-#endif // LATMRG_CONFIGSEARCHCOMBINEDMWC_H
+#endif // LATMRG_SEARCHCOMBINEDMWC_H

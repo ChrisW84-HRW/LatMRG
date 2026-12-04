@@ -184,7 +184,7 @@ struct SearchBase
   * Performs a search using a search-loop function from a derived class.
   *
   * The search loop generates and counts candidates, checks period and stopping
-  * conditions, and calls testCandidate() for candidates to be retained.
+  * conditions, and calls testCandidate for candidates to be retained.
   */
   template<typename SearchType> int performSearch(void (SearchType::*searchLoop)(IntLattice<Int, Real>*, int&));
 
@@ -195,7 +195,8 @@ struct SearchBase
   * computes its merit, and retains it if it ranks among the best candidates.
   * Otherwise, retains the coefficients without constructing a lattice.
   */ 
-   void testCandidate(IntLattice<Int, Real>* proj, const std::vector<IntVec>* componentCoefficients = nullptr);
+   void testCandidate(IntLattice<Int, Real>* proj, const std::vector<IntVec>* componentCoefficients = nullptr, 
+    const Int* mwcBase = nullptr, const std::vector<Int>* componentBases = nullptr);
    
    /**
    * This function checks whether the generated lattice satisfies the
@@ -415,11 +416,14 @@ void SearchBase<Int, Real, Lat>::writeGenFile() const
  * The coefficients must match those of the current working lattice.
  */
 template<typename Int, typename Real, typename Lat> 
-void SearchBase<Int, Real, Lat>::testCandidate(IntLattice<Int, Real>* proj, const std::vector<IntVec>* componentCoefficients)
+void SearchBase<Int, Real, Lat>::testCandidate(IntLattice<Int, Real>* proj, const std::vector<IntVec>* componentCoefficients, 
+  const Int* mwcBase, const std::vector<Int>* componentBases)
 {
     Candidate<Int> candidate{modulus, aa, 0.0};
     if (!calculateFOM) {
         if (componentCoefficients != nullptr) candidate.componentCoefficients = *componentCoefficients;
+        if (mwcBase != nullptr) candidate.base = *mwcBase;
+        if (componentBases != nullptr) candidate.componentBases = *componentBases;
         bestCandidates.addWithoutMerit(candidate);
         return;
     }
@@ -431,6 +435,8 @@ void SearchBase<Int, Real, Lat>::testCandidate(IntLattice<Int, Real>* proj, cons
       : candidate.getMerit() < bestCandidates.getCutoffMerit());
     if (retained) {
         if (componentCoefficients != nullptr) candidate.componentCoefficients = *componentCoefficients;
+        if (mwcBase != nullptr) candidate.base = *mwcBase;
+        if (componentBases != nullptr) candidate.componentBases = *componentBases;
         bestCandidates.add(candidate);
         if (verbose > 2) {
             std::cout << "New element in the list of best candidates:\n"

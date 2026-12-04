@@ -14,13 +14,17 @@ struct Candidate
     Int modulus;
     IntVec aa;
     double merit = 0.0; // Also used when no FOM is calculated.
+    Int base = Int(0); // MWC base; unused for MRG candidates.
     std::vector<IntVec> componentCoefficients;
+    std::vector<Int> componentBases; // MWC component base; unused for MRG candidates.
 
-    const Int& getModulus() const { return modulus; }
-    const IntVec& getAa() const { return aa; }
-    int64_t getOrder() const { return aa.length() - 1;}
-    double getMerit() const { return merit; }
-    const std::vector<IntVec>& getComponentCoefficients() const { return componentCoefficients; }
+    const Int& getModulus() const {return modulus;}
+    const IntVec& getAa() const {return aa;}
+    int64_t getOrder() const {return aa.length() - 1;}
+    double getMerit() const {return merit;}
+    const Int& getBase() const {return base;}
+    const std::vector<IntVec>& getComponentCoefficients() const { return componentCoefficients;}   
+    const std::vector<Int>& getComponentBases() const {return componentBases;}
 };
 
 template<typename Int>

@@ -158,7 +158,7 @@ void SearchMWC<Int, Real>::searchLoopExhaustive(IntLattice<Int, Real>* proj, int
         if (prepareCandidate(proj)) {
             if (!this->maxPeriod || currentCandidateHasRequiredPeriod()) {
                 if (this->maxPeriod) ++this->numMaxPeriodCandidates;
-                this->testCandidate(proj);
+                this->testCandidate(proj, nullptr, &base);
                 if (!this->calculateFOM && this->bestCandidates.full()) break;
             }
         }
@@ -197,7 +197,7 @@ void SearchMWC<Int, Real>::searchLoopRandom(IntLattice<Int, Real>* proj, int& ol
         if (prepareCandidate(proj)) {
             if (!this->maxPeriod || currentCandidateHasRequiredPeriod()) {
                 if (this->maxPeriod)  ++this->numMaxPeriodCandidates;
-                this->testCandidate(proj);
+                this->testCandidate(proj, nullptr, &base);
                 if (!this->calculateFOM && this->bestCandidates.full()) break;
             }
         }
@@ -220,12 +220,16 @@ void SearchMWC<Int, Real>::searchLoopRandomPowerOfTwo(IntLattice<Int, Real>* pro
     unsigned iterationsUntilTimeCheck = 0;
     while (this->numCandidatesExamined < this->maxNumGen) {
         if (this->timeExpired(iterationsUntilTimeCheck)) break;
-        for (int i = 0; i <= this->order; ++i) this->aa[i] = drawPowerOfTwoCoefficient(i);
+        bool inBounds = true;
+        for (long i = 0; i <= this->order; ++i) {
+            this->aa[i] = drawPowerOfTwoCoefficient(i);
+            if (this->aa[i] < lowBoundaries[i] || this->aa[i] > highBoundaries[i]) inBounds = false;
+        }
         ++this->numCandidatesExamined;
-        if (prepareCandidate(proj)) {
+        if (inBounds && prepareCandidate(proj)) {
             if (!this->maxPeriod || currentCandidateHasRequiredPeriod()) {
                 if (this->maxPeriod) ++this->numMaxPeriodCandidates;
-                this->testCandidate(proj);
+                this->testCandidate(proj, nullptr, &base);
                 if (!this->calculateFOM && this->bestCandidates.full()) break;
             }
         }        
@@ -279,11 +283,25 @@ LCGLattice<Int, Real>& SearchMWC<Int, Real>::getWorkingLattice()
 }
 
 //===========================================================================
+/**
+ * Randomly tests combinations of the supplied component candidate lists.
+ *
+ * On each iteration, draws one candidate from each component list,
+ * computes the combined coefficient vector, evaluates its figure of merit,
+ * and retains it if it ranks among the best combined generators. Draws are 
+ * made with replacement, so a combination may be tested more than once. 
+ *
+ * Assumes the supplied lists already contain full-period components;
+ * it does not generate or rank component candidates.
+ */
+
+ 
+//===========================================================================
 
 /**
  * Returns whether the current candidate meets the configured MWC period
  * requirement: the safe-prime condition or the full-period test.
- * Assumes prepareCandidate() has already computed the associated modulus.
+ * Assumes prepareCandidate has already computed the associated modulus.
  */
 template<typename Int, typename Real>
 bool SearchMWC<Int, Real>::currentCandidateHasRequiredPeriod()
@@ -291,7 +309,6 @@ bool SearchMWC<Int, Real>::currentCandidateHasRequiredPeriod()
     // prepareCandidate() has already computed this->modulus.
     if (periodRequirement == PeriodRequirement::SafePrimeHalfPeriod)
         return mIsSafePrime(this->modulus, primalityTrials);
-
     return maxPeriodMWC(this->modulus, base, primalityTrials);
 }
 

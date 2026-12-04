@@ -185,9 +185,6 @@ template<typename Int, typename Real> void SearchCombinedMRG<Int, Real>::clearCo
 
 template<typename Int, typename Real> void SearchCombinedMRG<Int, Real>::removeComponent(int64_t index)
 {
-    if (index >= components.size())
-        throw std::out_of_range("Component index is out of range");
-
     components.erase(components.begin() + index);
     this->numComp = static_cast<long>(components.size());
     this->order = components.empty() ? 0 : components.front().getOrder();
@@ -250,7 +247,6 @@ template<typename Int, typename Real> void SearchCombinedMRG<Int, Real>::compute
         }
         if (componentCoefficients) componentCoefficients->push_back(candidate.getAa());
     }    
-    
 }
 
 //============================================================================
@@ -288,7 +284,7 @@ void SearchCombinedMRG<Int, Real>::searchLoopDeterministic(IntLattice<Int, Real>
     IntVec selectedCandidates;
     selectedCandidates.SetLength(static_cast<long>(components.size()));
     unsigned iterationsUntilTimeCheck = 0;
-    while (!this->reachedNumGeneratorLimit()) {
+    while (this->numCandidatesExamined < this->maxNumGen) {
         // Check before the first combination, then once every 1,000.
         if (this->timeExpired(iterationsUntilTimeCheck)) break;
         for (std::size_t c = 0; c < components.size(); ++c)
@@ -324,25 +320,13 @@ void SearchCombinedMRG<Int, Real>::searchLoopDeterministic(IntLattice<Int, Real>
  * it does not generate or rank component candidates.
  */
 template<typename Int, typename Real>
-void SearchCombinedMRG<Int, Real>::searchLoopRandom(
-    IntLattice<Int, Real>* proj, int& old)
+void SearchCombinedMRG<Int, Real>::searchLoopRandom(IntLattice<Int, Real>* proj, int& old)
 {
     IntVec selectedCandidates;
     std::vector<IntVec> componentCoefficients;
     selectedCandidates.SetLength(components.size());
     unsigned iterationsUntilTimeCheck = 0;
-    std::size_t combinationLimit = 1;
-    const auto generatorLimit = static_cast<std::size_t>(this->maxNumGen);
-
-    for (std::size_t c = 0; c < components.size(); ++c) {
-        if (combinationLimit > generatorLimit / numSelectedPerComponent) {
-            combinationLimit = generatorLimit;
-            break;
-        }
-        combinationLimit *= numSelectedPerComponent;
-    }
-
-    while (!this->reachedNumGeneratorLimit() && this->numCandidatesExamined < combinationLimit) {
+    while (this->numCandidatesExamined < this->maxNumGen) {
         if (this->timeExpired(iterationsUntilTimeCheck)) break;
         // The loop randomly selects one candidate from the list of each component
         // and stores its index in selectedCandidates
