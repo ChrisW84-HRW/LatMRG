@@ -1,10 +1,17 @@
 /**
- * For a few choices of `k` and `b`, and certain constraints on
- * the parameters, this program samples vectors of coefficients `aa` at random
- * and retains the MWC with best FOM among those having the maximal period `(m-1)/2`.
- * The FOM is based on the spectral test in the m-dual lattice.
- * It also tests combined MWCs.
-*/
+ * Demonstrates several searches for simple and combined MWCs.
+ *
+ * The simple searches test random, exhaustive, and power-of-two
+ * coefficient generation for MWCs of orders 1 and 2. They retain
+ * candidates satisfying the half-period requirement and rank them 
+ * by a figure of merit based of the dual lattice.
+ *
+ * The combined search first collects period-qualified components
+ * without calculating their figures of merit. It then evaluates
+ * combinations of those components, retains the best results, and
+ * independently checks their CRT parameters and figures of merit.
+ *
+ */
 #define TYPES_CODE ZD     // Int = ZZ, Real = double
 
 #include <cmath>
