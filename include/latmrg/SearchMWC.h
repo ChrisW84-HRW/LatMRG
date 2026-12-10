@@ -55,6 +55,7 @@ struct SearchMWC : public SearchBase<Int, Real, LCGLattice<Int, Real>>
     int64_t getExponent() const {return exponent;}
     void setExponent(int64_t value) {base = NTL::power(Int(2), value);}
     const Int& getBase() const {return base;}
+    Int getComponentBase(int) const override { return base;}
     const IntVec& getLowBoundaries() const {return lowBoundaries;}
     void setLowBoundaries(const IntVec& values) {lowBoundaries = values;}
     const IntVec& getHighBoundaries() const {return highBoundaries;}
@@ -234,6 +235,41 @@ void SearchMWC<Int, Real>::searchLoopRandomPowerOfTwo(IntLattice<Int, Real>* pro
             }
         }        
         if (this->progress) old = this->printProgress(old);
+    }
+}
+
+//===========================================================================
+
+/**
+ * Search loop checking all MWC candidates saved in a .gen file.
+ */
+template<typename Int, typename Real>
+void SearchMWC<Int, Real>::searchLoopFromFile(IntLattice<Int, Real>* proj, int& old)
+{
+    if (!this->genFileReader) throw std::logic_error("No .gen reader configured");
+    base = this->genFileReader->getComponentBase(0);
+    std::vector<IntVec> componentCoefficients;
+    unsigned iterationsUntilTimeCheck = 0;
+    // Limit the number of file records examined, including rejected records.
+    while (this->numCandidatesExamined < this->maxNumGen) {
+        if (this->timeExpired(iterationsUntilTimeCheck)) break;
+        if (!this->genFileReader->readNext(componentCoefficients)) break;
+        this->aa = componentCoefficients[0];
+        ++this->numCandidatesExamined;
+        if (!prepareCandidate(proj)) {
+            if (this->progress) old = this->printProgress(old);
+            continue;
+        }
+        if (this->maxPeriod) {
+            if (!currentCandidateHasRequiredPeriod()) {
+                if (this->progress) old = this->printProgress(old);
+                continue;
+            }
+            ++this->numMaxPeriodCandidates;
+        }
+        if (this->progress) old = this->printProgress(old);
+        this->testCandidate(proj, nullptr, &base);
+        if (!this->calculateFOM && this->bestCandidates.full()) break;
     }
 }
 

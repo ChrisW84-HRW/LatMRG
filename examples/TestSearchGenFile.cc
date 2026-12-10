@@ -21,6 +21,8 @@
 #include "latmrg/SearchMRG.h"
 #include "latmrg/SearchCombinedMRG.h"
 #include "latmrg/SearchMWC.h"
+#include "latmrg/SearchCombinedMWC.h"
+#include "latmrg/SearchGenFile.h"
 
 using namespace LatMRG;
 
@@ -69,6 +71,22 @@ void configureBounds(SearchMRG<Int, Real>& search, const Int& modulus)
     search.setHighBoundaries(high);
 }
 
+void configureBounds(SearchMWC<Int, Real>& search, const Int& b)
+{
+    IntVec low, high;
+    low.SetLength(k + 1);
+    high.SetLength(k + 1);
+    // Fix a_0 to an odd value so gcd(a_0, b) == 1 for b
+    low[0] = 1;
+    high[0] = 1;
+    for (long j = 1; j <= k; ++j) {
+        low[j] = 1;
+        high[j] = b;
+    }
+    search.setLowBoundaries(low);
+    search.setHighBoundaries(high);
+}
+
 void report(const char* title, const CandidateList<Int>& candidates)
 {
     std::cout << title << '\n';
@@ -103,9 +121,9 @@ int main()
     configureBounds(first, m1);
     configureSearch(first, setup1, 8);
     first.setOutputToGenFile(true);
-    first.setFilename("component1.gen");
+    first.setFilename("componentMRG1.gen");
     first.performSearch(&SearchMRG<Int, Real>::searchLoopRandom);
-    report("Component 1: original search", first.bestCandidates);
+    report("Component 1 MRG: original search", first.bestCandidates);
 
     FomSetup setup2(m2, t);
     SearchMRG<Int, Real> second;
@@ -114,26 +132,26 @@ int main()
     configureBounds(second, m2);
     configureSearch(second, setup2, 8);
     second.setOutputToGenFile(true);
-    second.setFilename("component2.gen");
+    second.setFilename("componentMRG2.gen");
     second.performSearch(&SearchMRG<Int, Real>::searchLoopRandom);
-    report("Component 2: original search", second.bestCandidates);
+    report("Component 2 MRG: original search", second.bestCandidates);
 
     // Reread the two one-component files and recompute their FOMs.
-    GenFileReader<Int> reader1("component1.gen");
+    GenFileReader<Int> reader1("componentMRG1.gen");
     FomSetup rereadSetup1(m1, t);
     SearchMRG<Int, Real> reread1;
     reread1.setGenFileReader(reader1);
     configureSearch(reread1, rereadSetup1, 3);
     reread1.performSearch(&SearchMRG<Int, Real>::searchLoopFromFile);
-    report("Component 1: read from file", reread1.bestCandidates);
+    report("Component 1 MRG: read from file", reread1.bestCandidates);
 
-    GenFileReader<Int> reader2("component2.gen");
+    GenFileReader<Int> reader2("componentMRG2.gen");
     FomSetup rereadSetup2(m2, t);
     SearchMRG<Int, Real> reread2;
     reread2.setGenFileReader(reader2);
     configureSearch(reread2, rereadSetup2, 3);
     reread2.performSearch(&SearchMRG<Int, Real>::searchLoopFromFile);
-    report("Component 2: read from file", reread2.bestCandidates);
+    report("Component 2 MRG: read from file", reread2.bestCandidates);
 
     // Step 2a: test all 3 * 3 combinations directly.
     SearchCombinedMRG<Int, Real> direct;
@@ -144,12 +162,12 @@ int main()
     FomSetup directSetup(direct.getModulus(), t);
     configureSearch(direct, directSetup, 9);
     direct.setOutputToGenFile(true);
-    direct.setFilename("combined.gen");
+    direct.setFilename("combinedMRG.gen");
     direct.performSearch(&SearchCombinedMRG<Int, Real>::searchLoopDeterministic);
-    report("Combined: direct search", direct.bestCandidates);
+    report("Combined MRG: direct search", direct.bestCandidates);
 
     // Step 2b: read the retained combined generators from the .gen file.
-    GenFileReader<Int> combinedReader("combined.gen");
+    GenFileReader<Int> combinedReader("combinedMRG.gen");
     SearchCombinedMRG<Int, Real> fromFile;
     fromFile.setGenFileReader(combinedReader);
     fromFile.calculateModulus();
@@ -157,7 +175,91 @@ int main()
     FomSetup fileSetup(fromFile.getModulus(), t);
     configureSearch(fromFile, fileSetup, 3);
     fromFile.performSearch(&SearchCombinedMRG<Int, Real>::searchLoopFromFile);
-    report("Combined: read from file", fromFile.bestCandidates);
+    report("Combined MRG: read from file", fromFile.bestCandidates);
 
+    // Step 3: search two MWC components and write their best candidates.
+    const Int b = NTL::power(Int(2), 16);
+
+    FomSetup mwcSetup1(b, t);
+    SearchMWC<Int, Real> mwcFirst;
+    mwcFirst.setExponent(16);
+    mwcFirst.setOrder(k);
+    configureBounds(mwcFirst, b);
+    configureSearch(mwcFirst, mwcSetup1, 1024);
+    mwcFirst.setOutputToGenFile(true);
+    mwcFirst.setFilename("componentMWC1.gen");
+    mwcFirst.performSearch(&SearchMWC<Int, Real>::searchLoopRandom);
+    report("MWC component 1: original search", mwcFirst.bestCandidates);
+
+    FomSetup mwcSetup2(b, t);
+    SearchMWC<Int, Real> mwcSecond;
+    mwcSecond.setExponent(17);
+    mwcSecond.setOrder(k);
+    configureBounds(mwcSecond, b);
+    configureSearch(mwcSecond, mwcSetup2, 1024);
+    mwcSecond.setOutputToGenFile(true);
+    mwcSecond.setFilename("componentMWC2.gen");
+    mwcSecond.performSearch(&SearchMWC<Int, Real>::searchLoopRandom);
+    report("MWC component 2: original search", mwcSecond.bestCandidates);
+
+    // Reread the two one-component files and recompute their FOMs.
+    GenFileReader<Int> mwcReader1("componentMWC1.gen");
+    FomSetup rereadMwcSetup1(b, t);
+    SearchMWC<Int, Real> rereadMwc1;
+    rereadMwc1.setGenFileReader(mwcReader1);
+    configureSearch(rereadMwc1, rereadMwcSetup1, 3);
+    rereadMwc1.performSearch(&SearchMWC<Int, Real>::searchLoopFromFile);
+    report("MWC component 1: read from file", rereadMwc1.bestCandidates);
+
+    GenFileReader<Int> mwcReader2("componentMWC2.gen");
+    FomSetup rereadMwcSetup2(b, t);
+    SearchMWC<Int, Real> rereadMwc2;
+    rereadMwc2.setGenFileReader(mwcReader2);
+    configureSearch(rereadMwc2, rereadMwcSetup2, 3);
+    rereadMwc2.performSearch(&SearchMWC<Int, Real>::searchLoopFromFile);
+    report("MWC component 2: read from file", rereadMwc2.bestCandidates);
+
+    // Step 3a: test all 3 * 3 combinations directly.
+    SearchCombinedMWC<Int, Real> directMwc;
+    directMwc.addComponentCandidates(mwcFirst.bestCandidates);
+    directMwc.addComponentCandidates(mwcSecond.bestCandidates);
+
+    FomSetup directMwcSetup(b, t);
+    configureSearch(directMwc, directMwcSetup, 9);
+    directMwc.setOutputToGenFile(true);
+    directMwc.setFilename("combinedMWC.gen");
+    directMwc.performSearch(&SearchCombinedMWC<Int, Real>::searchLoopDeterministic);
+    report("Combined MWC: direct search", directMwc.bestCandidates);
+
+    // Step 3b: reread the retained combined generators.
+    GenFileReader<Int> combinedMwcReader("combinedMWC.gen");
+    SearchCombinedMWC<Int, Real> mwcFromFile;
+    mwcFromFile.setGenFileReader(combinedMwcReader);
+
+    FomSetup mwcFileSetup(b, t);
+    configureSearch(mwcFromFile, mwcFileSetup, 3);
+    mwcFromFile.performSearch(&SearchCombinedMWC<Int, Real>::searchLoopFromFile);
+    report("Combined MWC: read from file", mwcFromFile.bestCandidates);
+
+    auto runDispatchedFile = [&](const char* filename) {
+        SearchGenFile<Int, Real> file(filename);
+        file.setTVector(t);
+        file.setMaxDim(maxdim);
+        file.setDualLattice(true);
+        file.setMaxPeriod(false);
+        file.setBestFOM(true);
+        file.setNumBestGen(3);
+        file.setTimeLimit(3600.0);
+        file.setProgress(false);
+        file.run();
+        report(filename, file.getBestCandidates());
+    };
+
+    runDispatchedFile("componentMRG1.gen");
+    runDispatchedFile("componentMRG2.gen");
+    runDispatchedFile("combinedMRG.gen");
+    runDispatchedFile("componentMWC1.gen");
+    runDispatchedFile("componentMWC2.gen");
+    runDispatchedFile("combinedMWC.gen");
     return 0;
 }

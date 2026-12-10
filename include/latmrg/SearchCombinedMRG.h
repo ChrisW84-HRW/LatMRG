@@ -31,7 +31,7 @@ template<typename Int, typename Real>
 struct SearchCombinedMRG : public SearchBase<Int, Real, MRGLattice<Int, Real>>
 {
 
-    SearchCombinedMRG() : SearchBase<Int, Real, MRGLattice<Int, Real>>(COMBO) { this->numComp = 0;}
+    SearchCombinedMRG() : SearchBase<Int, Real, MRGLattice<Int, Real>>(COMBO) { this->numComp = 0; this->componentGenType = MRG;}
 
     // We need to make sure the combined modulus is calculated before performSearch is executed.
     template<typename SearchType> int performSearch(void (SearchType::*searchLoop)(IntLattice<Int, Real>*, int&))
@@ -51,6 +51,9 @@ struct SearchCombinedMRG : public SearchBase<Int, Real, MRGLattice<Int, Real>>
         return components.at(i).getOrder();
     }
     const IntVec& getCurrentCoefficients() const override {return this->aa;}
+
+    virtual Int getComponentBase(int) const override { return Int(1);}
+
 
     /**
      * Search strategies. Each function generates and tests candidate coefficient

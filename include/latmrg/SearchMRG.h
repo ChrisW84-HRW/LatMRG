@@ -114,11 +114,12 @@ struct SearchMRG : public SearchBase<Int, Real, MRGLattice<Int, Real>>
 
     /**
      * These functions are not called at all but need to be there,
-     * because we need them for combined MRGs and thus virtual functions
+     * because we need them for combined MRGs/MWCs and thus virtual functions
      * have been defined in the SearchBase class.
      */
     virtual Int getComponentModulus(int k) const { return this->modulus;}
     virtual long getComponentOrder(int k) const { return this->order;}
+    virtual Int getComponentBase(int) const override { return Int(1);}
 
 
     /**

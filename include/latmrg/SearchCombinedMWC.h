@@ -33,15 +33,15 @@ namespace LatMRG {
 template<typename Int, typename Real>
 struct SearchCombinedMWC : public SearchBase<Int, Real, LCGLattice<Int, Real>>
 {
-    SearchCombinedMWC() : SearchBase<Int, Real, LCGLattice<Int, Real>>(COMBO) {this->numComp = 0; this->order = 1; }
+    SearchCombinedMWC() : SearchBase<Int, Real, LCGLattice<Int, Real>>(COMBO) {this->numComp = 0; this->order = 1; this->componentGenType = MWC; }
 
     template<typename SearchType> int performSearch(void (SearchType::*searchLoop)(IntLattice<Int, Real>*, int&))
-{
-    this->modulus = Int(2); // Temporary value for base-class setup.
-    workingLattice.reset();
-    return SearchBase<Int, Real, LCGLattice<Int, Real>>::template performSearch<SearchType>(searchLoop);
-}
-
+    {
+        this->modulus = Int(2); // Temporary value for base-class setup.
+        workingLattice.reset();
+        return SearchBase<Int, Real, LCGLattice<Int, Real>>::template performSearch<SearchType>(searchLoop);
+    }
+ 
     /**
      * Input lists of MWC candidates, one list per component.
      * Each candidate stores its MWC base, its coefficients a_0,...,a_k,
@@ -65,13 +65,29 @@ struct SearchCombinedMWC : public SearchBase<Int, Real, LCGLattice<Int, Real>>
     void addComponentCandidates(const CandidateList<Int>& candidates);
     void clearComponents();
     void removeComponent(int64_t index);
+    
+    // Also orders must be handled correctly in this case
+    void setGenFileReader(GenFileReader<Int>& reader)
+    {
+        if (reader.getNumComponents() < 2) throw std::invalid_argument("SearchCombinedMWC requires at least two components");
+        this->genFileReader = &reader;
+        this->numComp = static_cast<long>(reader.getNumComponents());
+    }
 
     /**
      * Returns the associated LCG modulus of the currently selected
      * candidate for component i—not a fixed modulus for its input list.
      */
     Int getComponentModulus(int i) const override {return currentComponentModuli.at(i);}
-    long getComponentOrder(int i) const override {return components.at(i).getOrder();}
+    long getComponentOrder(int i) const override {
+        if (this->genFileReader) return this->genFileReader->getComponentOrder(i);
+        return components.at(i).getOrder();
+    }
+    Int getComponentBase(int i) const override
+    {
+        if (this->genFileReader) return this->genFileReader->getComponentBase(i);
+        return components.at(i).getList().front().getBase();
+    }
     const IntVec& getCurrentCoefficients() const override {return this->aa;}
 
      /**
@@ -79,9 +95,11 @@ struct SearchCombinedMWC : public SearchBase<Int, Real, LCGLattice<Int, Real>>
      * vectors until its search region or a configured limit is reached.
      * searchLoopDeterministic calculates all combinations of the stored list of candidates.
      * SearchLoopRandom draws random combinations of the stored lists of candidates.
+     * * SearchLoopFromFile checks all generators stored in a .gen file
      */
     void searchLoopDeterministic(IntLattice<Int, Real>* proj, int& old);
     void searchLoopRandom(IntLattice<Int, Real>* proj, int& old);
+    void searchLoopFromFile(IntLattice<Int, Real>* proj, int& old);
 
     /**
     * Computes the associated combined LCG for one selection of MWC
@@ -178,6 +196,69 @@ bool SearchCombinedMWC<Int, Real>::computeCombination(const IntVec& selectedCand
 
 //============================================================================
 
+/**
+ * Tests combined MWCs stored in a .gen file. Component periods are
+ * assumed to have been checked before the file was created.
+ */
+template<typename Int, typename Real>
+void SearchCombinedMWC<Int, Real>::searchLoopFromFile(IntLattice<Int, Real>* proj, int& old)
+{
+    if (!this->genFileReader) throw std::logic_error("No .gen reader configured");
+    std::vector<IntVec> componentCoefficients;
+    Int product, multiplier, m, otherModuli, inverse, weight;
+    unsigned iterationsUntilTimeCheck = 0;
+    while (this->numCandidatesExamined < this->maxNumGen) {
+        if (this->timeExpired(iterationsUntilTimeCheck)) break;
+        if (!this->genFileReader->readNext(componentCoefficients)) break;
+        ++this->numCandidatesExamined;
+        std::vector<Int> componentModuli;
+        std::vector<Int> componentBases;
+        componentModuli.reserve(this->numComp);
+        componentBases.reserve(this->numComp);
+        product = 1;
+        bool accepted = true;
+        for (long c = 0; c < this->numComp; ++c) {
+            const Int b = this->genFileReader->getComponentBase(c);
+            const IntVec& coefficients = componentCoefficients[c];
+            if (NTL::GCD(coefficients[0], b) != Int(1)) {
+                accepted = false;
+                break;
+            }
+            const Int m = computeLCGModulusMWC(b, coefficients);
+            for (const Int& previous : componentModuli) {
+                if (NTL::GCD(m, previous) != Int(1)) {
+                    accepted = false;
+                    break;
+                }
+            }
+            if (!accepted) break;
+            componentModuli.push_back(m);
+            componentBases.push_back(b);
+            product *= m;
+        }
+        if (accepted) {
+            multiplier = 0;
+            for (long c = 0; c < this->numComp; ++c) {
+                m = componentModuli[c];
+                otherModuli = product / m;
+                inverse = NTL::InvMod(otherModuli % m, m);
+                weight = otherModuli * inverse;
+                multiplier = (multiplier + componentBases[c] * weight) % product;
+            }
+            this->modulus = product;
+            this->aa.SetLength(2);
+            this->aa[0] = Int(0);
+            this->aa[1] = multiplier;
+            prepareCandidate(proj);
+            if (this->maxPeriod) ++this->numMaxPeriodCandidates;
+            this->testCandidate(proj, &componentCoefficients, nullptr, &componentBases);
+            if (!this->calculateFOM && this->bestCandidates.full()) break;
+        }
+        if (this->progress) old = this->printProgress(old);
+    }
+}
+
+//============================================================================
 
 /**
 * Updates the modulus-dependent state for the current combined candidate:

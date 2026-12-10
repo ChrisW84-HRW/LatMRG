@@ -27,22 +27,24 @@
 #include <vector>
 
 #include "latticetester/FlexTypes.h"
+#include "latmrg/EnumTypes.h"
 
 namespace LatMRG {
 
 /**
- * Reads generators from the old LatMRG .gen format.
+ * Reads MRG or MWC generators from a .gen file.
  *
  * Header:
+ *   generator type: MRG or MWC
  *   number of components
- *   modulus of component 1
+ *   modulus (MRG) or base (MWC) of component 1
  *   order of component 1
  *   ...
  *   number of generators
  *
- * Each generator then contains the coefficients of component 1, followed
- * by those of component 2, and so on. Coefficients are read as Int;
- * blank lines between them are ignored.
+ * Each generator contains the coefficients of component 1, followed
+ * by those of component 2, and so on. MRG components contain a_1,...,a_k;
+ * MWC components contain a_0,...,a_k. Blank lines are ignored.
  */
 template<typename Int>
 class GenFileReader
@@ -51,22 +53,34 @@ public:
     explicit GenFileReader(const std::string& filename): file(filename)
     {
         if (!file) throw std::runtime_error("Failed to open .gen file: " + filename);
+        std::string typeLine;
+        if (!std::getline(file, typeLine) || (typeLine != "MRG" && typeLine != "MWC"))
+            throw std::runtime_error("Invalid generator type in .gen file");
+        genType = (typeLine == "MRG") ? MRG : MWC;
         long componentCount = 0;
         file >> componentCount;
         components.reserve(static_cast<std::size_t>(componentCount));
         for (long c = 0; c < componentCount; ++c) {
             ComponentInfo component;
-            if (!(file >> component.modulus) || component.modulus <= Int(1)) throw std::runtime_error("Invalid component modulus in .gen file");
+            if (!(file >> component.modulus) || component.modulus <= Int(1))
+                throw std::runtime_error("Invalid component modulus in .gen file");
             // If there is explanatory text to the modulus
             // line, the reader needs only the initial integer.
             file.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-            if (!(file >> component.order) || component.order <= 0) throw std::runtime_error("Invalid component order in .gen file");
+            if (!(file >> component.order) || component.order <= 0)
+                throw std::runtime_error("Invalid component order in .gen file");
             file.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
             components.push_back(std::move(component));
         }
         long generatorCount;
-        if (!(file >> generatorCount) || generatorCount < 0) throw std::runtime_error("Invalid generator count in .gen file");
+        if (!(file >> generatorCount) || generatorCount < 0)
+            throw std::runtime_error("Invalid generator count in .gen file");
         numGenerators = static_cast<std::size_t>(generatorCount);
+    }
+
+    GenType getGenType() const
+    {
+        return genType;
     }
 
     std::size_t getNumComponents() const
@@ -75,6 +89,12 @@ public:
     }
 
     const Int& getComponentModulus(std::size_t c) const
+    {
+        return components.at(c).modulus;
+    }
+
+    // For MWC files, the existing header field represents the base.
+    const Int& getComponentBase(std::size_t c) const
     {
         return components.at(c).modulus;
     }
@@ -99,8 +119,8 @@ public:
      *
      * Returns false after the number of generators declared in the header
      * has been read. Throws if the file ends in the middle of a generator.
-     * Each vector is indexed from 1 through its component's order; entry
-     * zero is initialized to zero.
+     * For MRG, entry zero is initialized to zero and a_1,...,a_k are read.
+     * For MWC, a_0,...,a_k are read.
      */
     bool readNext(std::vector<IntVec>& componentCoefficients)
     {
@@ -111,9 +131,10 @@ public:
         for (const ComponentInfo& component : components) {
             IntVec coefficients;
             coefficients.SetLength(component.order + 1);
-            coefficients[0] = Int(0);
-            for (long i = 1; i <= component.order; ++i) {
-                if (!(file >> coefficients[i]))  throw std::runtime_error("Incomplete generator in .gen file");
+            if (genType == MRG) coefficients[0] = Int(0);
+            for (long i = (genType == MWC ? 0 : 1); i <= component.order; ++i) {
+                if (!(file >> coefficients[i]))
+                    throw std::runtime_error("Incomplete generator in .gen file");
             }
             result.push_back(std::move(coefficients));
         }
@@ -129,6 +150,7 @@ private:
         long order = 0;
     };
     std::ifstream file;
+    GenType genType;
     std::vector<ComponentInfo> components;
     std::size_t numGenerators = 0;
     std::size_t generatorsRead = 0;

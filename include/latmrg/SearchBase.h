@@ -72,10 +72,11 @@ struct SearchBase
     /**
      * We need to make explicit the type of the Configuration to have it available for necessary case distinctions.
      */
-    explicit SearchBase(GenType type) : genType(type), bestCandidates(numBestGen, bestFOM) {}
+    explicit SearchBase(GenType type) : genType(type), componentGenType(type), bestCandidates(numBestGen, bestFOM) {}
 
     // Lattice specific parameters
     GenType genType;   // Type of generator, currently MRG, MWC or COMBO.
+    GenType componentGenType; // MRG or MWC for combined generators; genType otherwise.
     long numComp = 1; // Number of components.  If > 1, we have a combined generator.    
     bool dualLattice = false; // Work with primal/dual lattice
     NormType norm = L2NORM; // Norm Type
@@ -108,6 +109,8 @@ struct SearchBase
     // Get and set functions    
     GenType getGenType() const {return genType;}
     void setGenType(GenType value) {genType = value;}
+    GenType getComponentGenType() const { return componentGenType; }
+    void setComponentGenType(GenType value) {componentGenType = value;}
     long getNumComp() const {return numComp;}
     void setNumComp(long value) {numComp = value;}
     bool getDualLattice() const {return dualLattice;}
@@ -173,11 +176,13 @@ struct SearchBase
      * ~ SearhBase is the virtual destructor
      * getComponentModulus() gets the modulus of a single component
      * getComponentOrder() gets the order of a single component
+     * getComponentBase() gets the base of a single MWC component
      * getCurrentCoefficients() allows to make an independent copy of the vector of multipliers.
      */
     virtual ~SearchBase() = default;
     virtual Int getComponentModulus(int k) const = 0;
     virtual long getComponentOrder(int k) const = 0;
+    virtual Int getComponentBase(int k) const = 0;
     virtual const IntVec& getCurrentCoefficients() const = 0;
     
   /**
@@ -347,41 +352,17 @@ struct SearchBase
 
   //===========================================================================
 
-/**
- * Writes the retained candidates to a .gen file.
- * The format corresponds to the old one from the Modula-2 version.
- */
-/*
-template<typename Int, typename Real, typename Lat>
-void SearchBase<Int, Real, Lat>::writeGenFile() const
-{
-    std::ofstream genFile(filename, std::ios::out | std::ios::trunc);
-    if (!genFile)  throw std::runtime_error("Failed to open .gen file: " + filename);
-    genFile << numComp << '\n';
-    for (long c = 0; c < numComp; ++c) {
-        genFile << getComponentModulus(c) << ' ' << getComponentOrder(c) << '\n';
-    }
-    genFile << bestCandidates.getList().size() << '\n';
-    for (const Candidate<Int>& candidate : bestCandidates.getList()) {
-      const IntVec& coefficients = candidate.getAa();
-      for (long j = 1; j < coefficients.length(); ++j) {
-        if (j > 1) genFile << ' ';
-        genFile << coefficients[j];
-      }
-    genFile << '\n';
-    }
-    if (!genFile) throw std::runtime_error("Failed to write .gen file: " + filename);
-}
-*/
-
 template<typename Int, typename Real, typename Lat>
 void SearchBase<Int, Real, Lat>::writeGenFile() const
 {
     std::ofstream genFile(filename, std::ios::out | std::ios::trunc);
     if (!genFile) throw std::runtime_error("Failed to open .gen file: " + filename);
+    const bool isMWC = componentGenType == MWC;
+    genFile << (isMWC ? "MWC" : "MRG") << '\n';
     genFile << numComp << '\n';
     for (long c = 0; c < numComp; ++c) {
-        genFile << getComponentModulus(c) << '\n';
+        if (isMWC) genFile << getComponentBase(c) << '\n';
+        else  genFile << getComponentModulus(c) << '\n';
         genFile << getComponentOrder(c) << '\n';
     }
     genFile << bestCandidates.getList().size() << '\n';
@@ -389,16 +370,15 @@ void SearchBase<Int, Real, Lat>::writeGenFile() const
         if (genType == COMBO) {
             for (const IntVec& coefficients :
                  candidate.getComponentCoefficients()) {
-                for (long j = 1; j < coefficients.length(); ++j)
+                for (long j = isMWC ? 0 : 1; j < coefficients.length(); ++j)
                     genFile << coefficients[j] << "\n\n";
             }
         } else {
             const IntVec& coefficients = candidate.getAa();
-            for (long j = 1; j < coefficients.length(); ++j)
+            for (long j = isMWC ? 0 : 1; j < coefficients.length(); ++j)
                 genFile << coefficients[j] << "\n\n";
         }
     }
-
     if (!genFile)
         throw std::runtime_error("Failed to write .gen file: " + filename);
 }
