@@ -1,13 +1,20 @@
-// This file is part of LatMRG.
-//
-// Copyright (C) 2012-2026 The LatMRG authors.
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-
+/**
+ * Demonstrates nine search strategies for order-2 MRGs.
+ *
+ * The example runs ordinary random searches, searches organized around
+ * the last coefficient a_k, and random-box searches. It then tries
+ * approximate-factoring and sums-of-powers-of-two strategies. Finally,
+ * it searches with the constraint a_1 = a_2.
+ *
+ * The searches reuse one SearchMRG and figure-of-merit setup. Each run
+ * reports its CPU time and best merit; the FOM lower bound is reset
+ * between runs. All searches require maximal period. The final search
+ * also writes its retained generators to test.gen.
+ *
+ * The strategies are not compared over identical coefficient sets:
+ * some generate coefficients using their own constraints, and the
+ * bounds are changed for the final equality-constrained search.
+ */
 #define TYPES_CODE  ZD     // Int = ZZ, Real = double
 
 #include <iostream>

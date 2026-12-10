@@ -33,12 +33,13 @@
 namespace LatMRG {
 
 /**
- * Runs a search over generators stored in a .gen file.
+ * Searches generators stored in a .gen file.
  *
- * The caller sets the FOM vector and search options before run().
- * The file supplies generator parameters and determines which search
- * class is used. SearchGenFile constructs the FOM and its dependencies
- * inside run(), where they remain alive until the search finishes.
+ * The caller sets the FOM vector and search options before calling 'run'.
+ * The file header ot the .gen file determines whether to use SearchMRG, 
+ * SearchCombinedMRG, SearchMWC, or SearchCombinedMWC. 'run' constructs the FOM 
+ * and its dependencies, executes searchLoopFromFile from the correct class, 
+ * and retains the best candidates for access through 'getBestCandidates'.
  */
 template<typename Int, typename Real>
 class SearchGenFile
