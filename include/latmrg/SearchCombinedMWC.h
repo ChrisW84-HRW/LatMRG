@@ -249,6 +249,7 @@ void SearchCombinedMWC<Int, Real>::searchLoopFromFile(IntLattice<Int, Real>* pro
             this->aa.SetLength(2);
             this->aa[0] = Int(0);
             this->aa[1] = multiplier;
+            currentComponentModuli = componentModuli;
             prepareCandidate(proj);
             if (this->maxPeriod) ++this->numMaxPeriodCandidates;
             this->testCandidate(proj, &componentCoefficients, nullptr, &componentBases);

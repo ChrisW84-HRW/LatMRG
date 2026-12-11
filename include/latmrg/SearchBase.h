@@ -318,20 +318,22 @@ struct SearchBase
     std::cout << ((numComp>1)?"Combined generators":"Simple generator")
       << " configuration" << ((numComp>1)?"s":"") << "\n\n";
     if (genType == MRG) {
-        std::cout << "Modulo:         m = " << modulus;
-        std::cout << "\n";
+        std::cout << "Modulo:         m = " << modulus << "\n";
         std::cout << "Order:          k = " << order << "\n";
     } else if (genType == MWC) {
+        std::cout << "Base:           b = " << getComponentBase(0) << "\n";
+        std::cout << "Order:          k = " << order << "\n";
     } else if (genType == MMRG) {
     } else if (genType == COMBO) {
-      for (int k = 0; k < numComp; k++) {
-       if (k > 0) std::cout << "\n";
-       if (numComp >1) std::cout << "Component " << k+1 << ":\n";
-       std::cout << "Modulo:         m = " << getComponentModulus(k);
-       std::cout << "\n";
-       std::cout << "Order:          k = " << getComponentOrder(k) << "\n";
-      //std::cout << "Generator type: " << toStringGenType(getGenType()) << "\n";
-      }
+        for (int k = 0; k < numComp; ++k) {
+            if (k > 0) std::cout << "\n";
+            std::cout << "Component " << k + 1 << ":\n";
+            if (componentGenType == MWC)
+                std::cout << "Base:           b = " << getComponentBase(k) << "\n";
+            else
+                std::cout << "Modulo:         m = " << getComponentModulus(k) << "\n";
+            std::cout << "Order:          k = " << getComponentOrder(k) << "\n";
+        }
     }
     std::cout << (maxPeriod?"Full":"Any") << " period length\n";
     std::cout << "\nTest:\n" << (bestFOM?"Best":"Worst") << " generators \n";

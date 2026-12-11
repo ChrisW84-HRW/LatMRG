@@ -53,7 +53,7 @@ struct SearchMWC : public SearchBase<Int, Real, LCGLattice<Int, Real>>
 
     // Get and set functions
     int64_t getExponent() const {return exponent;}
-    void setExponent(int64_t value) {base = NTL::power(Int(2), value);}
+    void setExponent(int64_t value) {exponent = value; base = NTL::power(Int(2), value);}
     const Int& getBase() const {return base;}
     Int getComponentBase(int) const override { return base;}
     const IntVec& getLowBoundaries() const {return lowBoundaries;}

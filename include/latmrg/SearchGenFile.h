@@ -35,11 +35,10 @@ namespace LatMRG {
 /**
  * Searches generators stored in a .gen file.
  *
- * The caller sets the FOM vector and search options before calling 'run'.
- * The file header ot the .gen file determines whether to use SearchMRG, 
- * SearchCombinedMRG, SearchMWC, or SearchCombinedMWC. 'run' constructs the FOM 
- * and its dependencies, executes searchLoopFromFile from the correct class, 
- * and retains the best candidates for access through 'getBestCandidates'.
+ * The cuset may set search options and supplies a FoM object when FoM
+ * calculation is enabled. The file header determines which search class
+ * is used. run() executes its searchLoopFromFile() and retains the
+ * candidates for access through getBestCandidates().
  */
 template<typename Int, typename Real>
 class SearchGenFile
@@ -47,9 +46,9 @@ class SearchGenFile
 public:
     explicit SearchGenFile(const std::string& filename) : reader(filename)  {}
 
-    void setTVector(const NTL::Vec<int64_t>& value) {t = value;}
     void setMaxDim(int64_t value) {maxdim = value;}
     void setNorm(NormType value) {norm = value;}
+    void setFOM(FigureOfMeritM<Int, Real>& value) {fom = &value;}
     void setDualLattice(bool value) {dualLattice = value;}
 
     void setBestFOM(bool value) {bestFOM = value;}
@@ -78,16 +77,11 @@ public:
             else throw std::invalid_argument("Unsupported generator type in .gen file");
             if (reader.getComponentOrder(c) > normalizerOrder) normalizerOrder = reader.getComponentOrder(c);
         }
-        ReducerBB<Int, Real> reducer(maxdim);
-        NormaBestLat normalizer(dualLattice ? -log(initialModulus) : log(initialModulus), normalizerOrder, maxdim);
-        WeightsUniform weights(1.0);
-        FigureOfMeritDualM<Int, Real> fom(t, weights, normalizer, &reducer, true);
-        reducer.maxNodesBB = 1000000;
-        fom.setLowBound(0.0);
         auto runSearch = [&](auto& search, auto searchLoop) {
             search.setMaxDim(maxdim);
             search.setNorm(norm);
             search.setDualLattice(dualLattice);
+            if (fom) search.setFOM(*fom);
             search.setBestFOM(bestFOM);
             search.setMaxPeriod(maxPeriod);
             search.setNumBestGen(numBestGen);
@@ -100,12 +94,13 @@ public:
             search.setFilename(outputFilename);
             search.setVerbose(verbose);
             search.setMaxIterationsUntilTimeCheck(maxIterationsUntilTimeCheck);
-            search.setFOM(fom);
             const int status = search.performSearch(searchLoop);
             bestCandidates = search.bestCandidates;
             return status;
         };
-
+        if (calculateFOM && reader.getGenType() == MRG) {
+            fom->getNormalizer()->computeBounds(dualLattice ? -log(initialModulus) : log(initialModulus), normalizerOrder);
+        }
         if (reader.getGenType() == MRG) {
             if (reader.getNumComponents() == 1) {
                 SearchMRG<Int, Real> search;
@@ -134,10 +129,10 @@ public:
 
 private:
     GenFileReader<Int> reader;
-    NTL::Vec<int64_t> t;
     // Defaults match SearchBase.
     int64_t maxdim = 0;
     NormType norm = L2NORM;
+    FigureOfMeritM<Int, Real>* fom = nullptr;
     bool dualLattice = false;
     bool bestFOM = true;
     bool maxPeriod = true;

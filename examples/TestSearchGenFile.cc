@@ -242,8 +242,9 @@ int main()
     report("Combined MWC: read from file", mwcFromFile.bestCandidates);
 
     auto runDispatchedFile = [&](const char* filename) {
+        FomSetup setup(Int(2), t);
         SearchGenFile<Int, Real> file(filename);
-        file.setTVector(t);
+        file.setFOM(setup.fom);
         file.setMaxDim(maxdim);
         file.setDualLattice(true);
         file.setMaxPeriod(false);
